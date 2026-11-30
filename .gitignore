@@ -1,0 +1,9 @@
+# 构建产物
+ios/build/
+ios/*.xcodeproj/
+ios/Resources/www/index.html
+ios/Resources/www/*.png
+# 系统垃圾
+.DS_Store
+Thumbs.db
+__pycache__/

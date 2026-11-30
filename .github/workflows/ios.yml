@@ -1,0 +1,59 @@
+name: build-ipa
+
+# 手动触发：仓库 → Actions → build-ipa → Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      game_url:
+        description: '（可选）index.html 下载地址；留空则用仓库里的 game/index.html'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: macos-14          # Xcode 15，自带 xcodegen 可 brew 装
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备游戏文件
+        run: |
+          set -e
+          mkdir -p game
+          if [ -s game/index.html ]; then
+            echo "使用仓库内 game/index.html"
+          elif [ -n "${{ inputs.game_url }}" ]; then
+            echo "从 URL 下载：${{ inputs.game_url }}"
+            curl -L --fail --retry 3 -o game/index.html "${{ inputs.game_url }}"
+          elif [ -n "${{ secrets.GAME_URL }}" ]; then
+            echo "从 secret GAME_URL 下载"
+            curl -L --fail --retry 3 -o game/index.html "${{ secrets.GAME_URL }}"
+          else
+            echo "❌ 没有游戏文件：请把 index.html 放到 game/，或填 game_url 参数 / 配置 secrets.GAME_URL"
+            exit 1
+          fi
+          ls -lh game/index.html
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 构建未签名 ipa
+        run: |
+          chmod +x ios/build.sh
+          ./ios/build.sh
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wangu-unsigned-ipa
+          path: ios/build/Wangu.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 汇总
+        run: |
+          echo "### ✅ 构建完成" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "下载 artifact **Wangu-unsigned-ipa** → 解压得 \`Wangu.ipa\` → 交签名服务重签。" >> $GITHUB_STEP_SUMMARY
+          ls -lh ios/build/Wangu.ipa >> $GITHUB_STEP_SUMMARY
