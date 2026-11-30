@@ -6,7 +6,6 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     private var webView: WKWebView!
     private var spinner: UIActivityIndicatorView!
     private var exportButton: UIButton!
-    private var restoredOnce = false
 
     private let bg = UIColor(red: 0.047, green: 0.067, blue: 0.055, alpha: 1.0)
     private var backupURL: URL {
@@ -26,7 +25,6 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
         setupWebView()
         setupSpinner()
         setupExportButton()
-        restoreBackupIfNeeded()
         loadGame()
 
         NotificationCenter.default.addObserver(self,
@@ -50,6 +48,8 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
         ucc.addUserScript(WKUserScript(source: Self.injectJS,
                                        injectionTime: .atDocumentStart,
                                        forMainFrameOnly: true))
+        // 存档恢复：必须早于页面脚本，否则会被游戏初始化时的空档覆盖
+        if let restore = restoreUserScript() { ucc.addUserScript(restore) }
         ucc.add(self, name: "wangu")
         cfg.userContentController = ucc
 
@@ -171,30 +171,23 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
         }
     }
 
-    private func restoreBackupIfNeeded() {
-        // localStorage 被系统清掉时，从 Documents 里的备份还原一次
+    /// 生成"页面脚本执行前把备份灌回 localStorage"的用户脚本。
+    /// 为什么必须在 atDocumentStart：游戏一加载就会读档、并且可能立刻写入一份空存档，
+    /// 如果等页面加载完再恢复，就会因 localStorage.length > 0 而跳过，备份永远恢复不了。
+    private func restoreUserScript() -> WKUserScript? {
         guard FileManager.default.fileExists(atPath: backupURL.path),
               let data = try? Data(contentsOf: backupURL),
-              let json = String(data: data, encoding: .utf8), !json.isEmpty else { return }
+              let json = String(data: data, encoding: .utf8),
+              !json.isEmpty, json != "{}" else { return nil }
 
         let js = """
         (function(){ try {
-          if (localStorage.length > 0) return 'skip';
+          if (localStorage.length > 0) return;   // 已有存档就不动
           var o = \(json);
           for (var k in o) { if (Object.prototype.hasOwnProperty.call(o,k)) localStorage.setItem(k, o[k]); }
-          return 'restored';
-        } catch(e) { return 'err'; } })()
+        } catch(e){} })();
         """
-        // 恢复后需要重载一次，让游戏重新读档；用标志位防止循环
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self = self, !self.restoredOnce else { return }
-            self.webView.evaluateJavaScript(js) { value, _ in
-                if (value as? String) == "restored" {
-                    self.restoredOnce = true
-                    self.webView.reload()
-                }
-            }
-        }
+        return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
     @objc private func appDidEnterBackground() { writeBackup() }
