@@ -591,7 +591,22 @@
   // 战力最优：先满值采样出该部位所有可能的词条键与满值，
   // 再穷举 C(键数, 词条数) 种组合，用游戏自己的 bagComparePower 打分取最高
   function makeBestEquip(slot, qk, grade, samples) {
-    samples = samples || 200;
+    samples = samples || 500;      // 采样够多才能保证稀有词条（穿透/吸血/反伤）不被漏掉
+    // 副手有两个变体（镜/珠），主属性不同，必须分别求最优再取战力高的
+    if (slot === 'offhand') {
+      const a = makeBestEquipOne('offhand', 'mirror', qk, grade, samples);
+      const b = makeBestEquipOne('offhand', 'pearl', qk, grade, samples);
+      if (!a) return b;
+      if (!b) return a;
+      let sa = -Infinity, sb = -Infinity;
+      try { sa = window.bagComparePower(a); } catch (e) {}
+      try { sb = window.bagComparePower(b); } catch (e) {}
+      return (sa >= sb) ? a : b;
+    }
+    return makeBestEquipOne(slot, null, qk, grade, samples);
+  }
+
+  function makeBestEquipOne(slot, variant, qk, grade, samples) {
     const orig = window.rand;
     const hasRand = typeof orig === 'function';
     if (hasRand) window.rand = function (a, b) { return b; };
@@ -600,7 +615,7 @@
       for (let i = 0; i < samples; i++) {
         const it = (slot === 'random')
           ? window.genEquip(grade, qk)
-          : window.genEquipOfKind(slot, null, grade, qk);
+          : window.genEquipOfKind(slot, variant, grade, qk);
         if (!it) break;
         if (!base) base = it;
         (it.affixes || []).forEach(a => {
@@ -664,7 +679,7 @@
   // 「战力最优」= 采样找出专属词条 + 全部候选词条，穷举组合用 bagComparePower 取最高
   function zbBest(z, samples) {
     const base = { key: z.zb, name: z.name, slot: z.slot, big: z.zbig };
-    const N = samples || 120;
+    const N = samples || 400;
     const freq = {}, vals = {}, meta = {};
     let baseItem = null;
     for (let i = 0; i < N; i++) {
@@ -702,7 +717,7 @@
     if (st.eqBag.length >= EQ_BAG_CAP) return null;
     let it = null;
     if (wantBest) {
-      it = zbBest(z, 120);
+      it = zbBest(z, 400);
     } else {
       try { it = window.genZhibaoOf({ key: z.zb, name: z.name, slot: z.slot, big: z.zbig }, 0); }
       catch (e) { return null; }
