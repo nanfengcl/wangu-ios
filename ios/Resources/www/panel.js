@@ -266,6 +266,17 @@
       </div>
       <div class="hint" id="ap-hint">上限 ${CAP_QTY}（过大可能崩游戏）· 选中后可改大改小</div>
 
+      <div class="sec">原版至宝 <span id="ap-zb-own" style="color:#7d766a;font-weight:400">0/15</span></div>
+      <div class="eqrow">
+        <select id="ap-zb-sel"></select>
+        <select id="ap-zb-grade" style="flex:0 0 78px"></select>
+      </div>
+      <div class="eqrow">
+        <button class="b" id="ap-zb-go" style="flex:1">发放</button>
+        <button class="b" id="ap-zb-fill" style="flex:1">补齐缺失</button>
+      </div>
+      <div class="hint" id="ap-zb-hint">游戏原生至宝，数值为满 Roll ×1.2</div>
+
       <div class="sec">发装备</div>
       <div class="eqrow">
         <select id="ap-eq-slot"></select>
@@ -315,6 +326,7 @@
   const qEl = $('ap-q');
   const valEl = $('ap-val');
   let selKey = null;
+  let ZB_LIST = null;          // 15 件原版至宝的元数据（zbInit 填充）
 
   // ================= 工具 =================
   const fmt = (n) => {
@@ -495,6 +507,8 @@
     elx.innerHTML = arr.map(([k, n]) =>
       '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + n + '</option>').join('');
   }
+  zbInit();
+
   (function initEq() {
     fillSelect($('ap-eq-slot'), EQ_SLOTS, 'random');
     fillSelect($('ap-eq-q'), EQ_QUALS, 'zhibao');
@@ -616,6 +630,84 @@
     return best;
   }
 
+  // ---------- 原版至宝（15 件）----------
+
+  function zbInit() {
+    if (typeof window.genZhibao !== 'function') return;
+    const arr = [];
+    for (let i = 0; i < 15; i++) {
+      try {
+        const it = window.genZhibao(i);
+        arr.push({ i: i, zb: it.zb, name: it.name, slot: it.slot, grade: it.grade, zbig: it.zbig });
+      } catch (e) {}
+    }
+    if (!arr.length) return;
+    ZB_LIST = arr;
+    fillSelect($('ap-zb-sel'), arr.map(z => [String(z.i), z.name]), '14');
+    const gs = [];
+    for (let g = 15; g >= 1; g--) gs.push([String(g), g + ' 级']);
+    fillSelect($('ap-zb-grade'), gs, '15');
+    zbRefresh();
+  }
+
+  function zbOwned(z) {
+    const st = S(); if (!st) return false;
+    const bag = st.eqBag || [];
+    if (bag.some(i => i.zb === z.zb)) return true;
+    const eq = st.equipment || {};
+    for (const k in eq) { if (eq[k] && eq[k].zb === z.zb) return true; }
+    return false;
+  }
+
+  function zbGrant(z, grade) {
+    const st = S(); if (!st || !st.eqBag) return null;
+    if (typeof window.genZhibaoOf !== 'function') return null;
+    if (st.eqBag.length >= EQ_BAG_CAP) return null;
+    const statBig = Math.max(0, Math.min(14, (grade || z.grade) - 1));
+    const it = window.genZhibaoOf({ key: z.zb, name: z.name, slot: z.slot, big: z.zbig }, statBig);
+    if (!it) return null;
+    it.locked = false;
+    st.eqBag.push(it);
+    return it;
+  }
+
+  function zbRefresh() {
+    if (!ZB_LIST) return;
+    const owned = ZB_LIST.filter(zbOwned).length;
+    const el2 = $('ap-zb-own');
+    if (el2) el2.textContent = owned + '/' + ZB_LIST.length;
+    const miss = ZB_LIST.filter(z => !zbOwned(z)).map(z => z.name);
+    const hint = $('ap-zb-hint');
+    if (hint) {
+      hint.textContent = miss.length ? ('缺：' + miss.slice(0, 6).join('、') + (miss.length > 6 ? ' 等' : ''))
+                                     : '15 件已集齐';
+    }
+  }
+
+  $('ap-zb-go').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!ZB_LIST) { flash('至宝数据不可用', false); return; }
+    const z = ZB_LIST[parseInt($('ap-zb-sel').value, 10)];
+    const grade = parseInt($('ap-zb-grade').value, 10) || z.grade;
+    const it = zbGrant(z, grade);
+    if (!it) { flash('发放失败（背包满？）', false); return; }
+    flash('已发 ' + it.name + ' · ' + it.grade + ' 阶', true);
+    zbRefresh();
+    $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
+  });
+
+  $('ap-zb-fill').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!ZB_LIST) { flash('至宝数据不可用', false); return; }
+    const miss = ZB_LIST.filter(z => !zbOwned(z));
+    if (!miss.length) { flash('15 件已集齐', true); return; }
+    let made = 0;
+    for (const z of miss) { if (zbGrant(z, z.grade)) made++; }
+    flash('补齐 ' + made + ' 件', true);
+    zbRefresh();
+    $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
+  });
+
   // ---------- 清理重复装备 ----------
   let cleanArmed = false, cleanTimer = null, cleanPlan = null;
 
@@ -624,6 +716,7 @@
     if (!st || !st.eqBag) return null;
     const groups = {};
     (st.eqBag || []).forEach(it => {
+      if (it.zb) return;                       // 原版至宝（15 件）不参与清理
       const key = (it.name || '') + '|' + (it.q || '') + '|' + (it.grade || 0);
       (groups[key] = groups[key] || []).push(it);
     });
@@ -855,6 +948,7 @@
     swNC.classList.toggle('on', !!window.__ncOn);
     $('ap-blocked').textContent = '拦截 ' + (window.__ncBlocked || 0) + ' 次';
     if (ok && (tick % 10 === 0)) {
+      zbRefresh();
       const eqh = $('ap-eq-hint');
       if (eqh && st.eqBag) eqh.textContent = '装备背包 ' + st.eqBag.length + ' / 1000';
     }
