@@ -275,7 +275,10 @@
         <select id="ap-eq-grade"></select>
         <input id="ap-eq-n" type="number" min="1" max="10" step="1" value="1" title="数量">
         <button class="b" id="ap-eq-go" style="flex:0 0 auto;padding:3px 9px">发</button>
-        <label class="eqp" id="ap-eq-pw"><input type="checkbox" id="ap-eq-perfect" checked>完美</label>
+      </div>
+      <div class="eqrow" style="gap:12px">
+        <label class="eqp" title="每条主属性/词条都取公式上限"><input type="checkbox" id="ap-eq-perfect" checked>完美数值</label>
+        <label class="eqp" title="穷举该部位所有词条组合，取游戏战力计算最高的那套"><input type="checkbox" id="ap-eq-best">战力最优</label>
       </div>
       <div class="hint" id="ap-eq-hint">选部位/品质/等级后点「发」</div>
 
@@ -500,6 +503,9 @@
       if (typeof mem.perfect === 'boolean' && $('ap-eq-perfect')) {
         $('ap-eq-perfect').checked = mem.perfect;
       }
+      if (typeof mem.best === 'boolean' && $('ap-eq-best')) {
+        $('ap-eq-best').checked = mem.best;
+      }
     } catch (e) {}
   })();
 
@@ -542,20 +548,97 @@
     return made;
   }
 
+  // 从 n 个里取 k 个的全部组合（带上限，防爆炸）
+  function combosOf(arr, k, limit) {
+    const out = [];
+    const idx = [];
+    (function rec(start) {
+      if (out.length >= limit) return;
+      if (idx.length === k) { out.push(idx.map(i => arr[i])); return; }
+      for (let i = start; i < arr.length; i++) {
+        idx.push(i); rec(i + 1); idx.pop();
+        if (out.length >= limit) return;
+      }
+    })(0);
+    return out;
+  }
+
+  // 战力最优：先满值采样出该部位所有可能的词条键与满值，
+  // 再穷举 C(键数, 词条数) 种组合，用游戏自己的 bagComparePower 打分取最高
+  function makeBestEquip(slot, qk, grade, samples) {
+    samples = samples || 200;
+    const orig = window.rand;
+    const hasRand = typeof orig === 'function';
+    if (hasRand) window.rand = function (a, b) { return b; };
+    let base = null, meta = {}, vals = {};
+    try {
+      for (let i = 0; i < samples; i++) {
+        const it = (slot === 'random')
+          ? window.genEquip(grade, qk)
+          : window.genEquipOfKind(slot, null, grade, qk);
+        if (!it) break;
+        if (!base) base = it;
+        (it.affixes || []).forEach(a => {
+          meta[a.k] = { n: a.n, t: a.t };
+          vals[a.k] = Math.max(vals[a.k] || 0, a.val);
+        });
+      }
+    } finally { if (hasRand) window.rand = orig; }
+
+    if (!base) return null;
+    const keys = Object.keys(vals);
+    const need = (base.affixes || []).length;
+    if (!need || keys.length < need || typeof window.bagComparePower !== 'function') {
+      base.locked = false; base.id = 'e' + Math.random().toString(36).slice(2, 8);
+      return base;
+    }
+    const list = combosOf(keys, need, 8000);
+    let best = null, bestScore = -Infinity;
+    for (let ci = 0; ci < list.length; ci++) {
+      const combo = list[ci];
+      const cand = JSON.parse(JSON.stringify(base));
+      cand.affixes = combo.map(k => ({ k: k, n: meta[k].n, t: meta[k].t, val: vals[k] }));
+      let sc;
+      try { sc = window.bagComparePower(cand); } catch (e) { continue; }
+      if (typeof sc === 'number' && sc > bestScore) { bestScore = sc; best = cand; }
+    }
+    if (!best) best = base;
+    best.id = 'e' + Math.random().toString(36).slice(2, 8);   // 避免和 base 撞 id
+    best.locked = false;
+    best.__pow = bestScore;                                    // 调试用
+    return best;
+  }
+
   function eqFire() {
     const slotSel = $('ap-eq-slot').value;
     const qk = $('ap-eq-q').value;
     const grade = Math.min(15, Math.max(1, parseInt($('ap-eq-grade').value, 10) || 15));
     const n = Math.min(10, Math.max(1, parseInt($('ap-eq-n').value, 10) || 1));
     const perfect = !!($('ap-eq-perfect') && $('ap-eq-perfect').checked);
-    const made = giveEquip([slotSel], qk, grade, n, perfect);
+    const wantBest = !!($('ap-eq-best') && $('ap-eq-best').checked);
     const qn = (EQ_QUALS.find(q => q[0] === qk) || [, qk])[1];
+
+    if (wantBest) {
+      const st = S();
+      if (!st || !st.eqBag) { flash('没捕获到状态', false); return; }
+      if (st.eqBag.length >= EQ_BAG_CAP) { flash('装备背包已满', false); return; }
+      const it = makeBestEquip(slotSel, qk, grade, 220);
+      if (!it) { flash('生成失败', false); return; }
+      st.eqBag.push(it);
+      const keys = (it.affixes || []).map(a => a.k).join('/');
+      flash('战力最优 → ' + keys, true);
+      $('ap-eq-hint').textContent = '装备背包 ' + st.eqBag.length + ' / ' + EQ_BAG_CAP + ' · ' + keys;
+      return;
+    }
+
+    const made = giveEquip([slotSel], qk, grade, n, perfect);
     if (made > 0) {
       flash('已发 ' + made + ' 件 · ' + qn + ' ' + grade + ' 级' + (perfect ? ' · 满值' : ''), true);
       $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
       try {
         localStorage.setItem('__alphaEq', JSON.stringify({
-          slot: slotSel, q: qk, grade: grade, perfect: perfect
+          slot: slotSel, q: qk, grade: grade, perfect: perfect,
+          best: wantBest
         }));
       } catch (e) {}
     }
