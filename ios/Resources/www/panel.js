@@ -205,6 +205,16 @@
     border-radius:6px;color:#e8d5a2;font:12px inherit;padding:4px 7px;outline:none;font-family:inherit;
     font-variant-numeric:tabular-nums}
   #alpha-panel .qty input:focus{border-color:rgba(230,207,146,.55);background:rgba(255,255,255,.1)}
+  #alpha-panel .eqrow{display:flex;gap:5px;margin-bottom:5px}
+  #alpha-panel select{flex:1;min-width:0;background:rgba(255,255,255,.06);
+    border:1px solid rgba(230,207,146,.22);border-radius:6px;color:#e8d5a2;
+    font:11.5px inherit;padding:3px 4px;outline:none;font-family:inherit;
+    -webkit-appearance:none;appearance:none}
+  #alpha-panel select option{background:#131918;color:#e8d5a2}
+  #alpha-panel .eqrow input{width:52px;flex:0 0 auto;background:rgba(255,255,255,.06);
+    border:1px solid rgba(230,207,146,.22);border-radius:6px;color:#e8d5a2;
+    font:11.5px inherit;padding:3px 5px;outline:none;font-family:inherit;
+    font-variant-numeric:tabular-nums;text-align:center}
   #alpha-panel .hint{color:#7d766a;font-size:10px;margin-top:4px}
   #alpha-panel .ft{flex:0 0 auto;padding:7px 11px;border-top:1px solid rgba(230,207,146,.14);
     color:#7d766a;font-size:10.5px;display:flex;justify-content:space-between;
@@ -251,6 +261,19 @@
         <button class="b" id="ap-apply" style="flex:0 0 auto;padding:4px 10px">设定</button>
       </div>
       <div class="hint" id="ap-hint">上限 ${CAP_QTY}（过大可能崩游戏）· 选中后可改大改小</div>
+
+      <div class="sec">发装备</div>
+      <div class="eqrow">
+        <select id="ap-eq-slot"></select>
+        <select id="ap-eq-q"></select>
+      </div>
+      <div class="eqrow">
+        <select id="ap-eq-grade"></select>
+        <input id="ap-eq-n" type="number" min="1" max="10" step="1" value="1" title="数量">
+        <button class="b" id="ap-eq-go" style="flex:0 0 auto;padding:3px 9px">发</button>
+        <button class="b" id="ap-eq-all" style="flex:0 0 auto;padding:3px 7px" title="7 个部位各一件">整套</button>
+      </div>
+      <div class="hint" id="ap-eq-hint">选部位/品质/等级后点「发」</div>
 
       <div class="sec">货币</div>
       <div class="btns b3">
@@ -448,6 +471,84 @@
     }
   };
 
+  // ---------- 发装备（调用游戏自己的 genEquip / genEquipOfKind）----------
+  const EQ_SLOTS = [['random', '随机'], ['weapon', '武器'], ['offhand', '副手'],
+                    ['helmet', '头盔'], ['armor', '衣甲'], ['boots', '鞋履'],
+                    ['necklace', '项链'], ['ring', '戒指']];
+  const EQ_QUALS = [['white', '凡品'], ['green', '精品'], ['blue', '珍品'],
+                    ['purple', '灵品'], ['gold', '仙品'], ['red', '神话'], ['zhibao', '至宝']];
+  const EQ_BAG_CAP = 1000;
+
+  function fillSelect(elx, arr, def) {
+    elx.innerHTML = arr.map(([k, n]) =>
+      '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + n + '</option>').join('');
+  }
+  (function initEq() {
+    fillSelect($('ap-eq-slot'), EQ_SLOTS, 'random');
+    fillSelect($('ap-eq-q'), EQ_QUALS, 'zhibao');
+    const grades = [];
+    for (let g = 15; g >= 1; g--) grades.push([String(g), g + ' 级']);
+    fillSelect($('ap-eq-grade'), grades, '15');
+    // 记住上次选择
+    try {
+      const mem = JSON.parse(localStorage.getItem('__alphaEq') || '{}');
+      if (mem.slot) $('ap-eq-slot').value = mem.slot;
+      if (mem.q) $('ap-eq-q').value = mem.q;
+      if (mem.grade) $('ap-eq-grade').value = mem.grade;
+    } catch (e) {}
+  })();
+
+  function giveEquip(slots, qk, grade, n) {
+    const st = S();
+    if (!st || !st.eqBag) { flash('没捕获到状态', false); return 0; }
+    if (typeof window.genEquipOfKind !== 'function' || typeof window.genEquip !== 'function') {
+      flash('游戏生成器不可用', false);
+      return 0;
+    }
+    let room = EQ_BAG_CAP - st.eqBag.length;
+    if (room <= 0) { flash('装备背包已满(' + EQ_BAG_CAP + ')', false); return 0; }
+    let made = 0;
+    for (const slot of slots) {
+      for (let i = 0; i < n && made < room; i++) {
+        let it = null;
+        try {
+          it = (slot === 'random')
+            ? window.genEquip(grade, qk)
+            : window.genEquipOfKind(slot, null, grade, qk);
+        } catch (e) { break; }
+        if (!it) break;
+        it.locked = false;
+        st.eqBag.push(it);
+        made++;
+      }
+    }
+    return made;
+  }
+
+  function eqFire(all) {
+    const slotSel = $('ap-eq-slot').value;
+    const qk = $('ap-eq-q').value;
+    const grade = Math.min(15, Math.max(1, parseInt($('ap-eq-grade').value, 10) || 15));
+    let n = Math.min(10, Math.max(1, parseInt($('ap-eq-n').value, 10) || 1));
+    const slots = all
+      ? ['weapon', 'offhand', 'helmet', 'armor', 'boots', 'necklace', 'ring']
+      : [slotSel];
+    const made = giveEquip(slots, qk, grade, n);
+    const qn = (EQ_QUALS.find(q => q[0] === qk) || [, qk])[1];
+    if (made > 0) {
+      flash('已发 ' + made + ' 件 · ' + qn + ' ' + grade + ' 级', true);
+      $('ap-eq-hint').textContent = '背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
+      try {
+        localStorage.setItem('__alphaEq', JSON.stringify({
+          slot: slotSel, q: qk, grade: grade
+        }));
+      } catch (e) {}
+    }
+  }
+
+  $('ap-eq-go').addEventListener('click', (e) => { e.stopPropagation(); eqFire(false); });
+  $('ap-eq-all').addEventListener('click', (e) => { e.stopPropagation(); eqFire(true); });
+
   el.querySelectorAll('button.b[data-act]').forEach(b => {
     b.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -575,6 +676,10 @@
     }
     swNC.classList.toggle('on', !!window.__ncOn);
     $('ap-blocked').textContent = '拦截 ' + (window.__ncBlocked || 0) + ' 次';
+    if (ok && (tick % 10 === 0)) {
+      const eqh = $('ap-eq-hint');
+      if (eqh && st.eqBag) eqh.textContent = '装备背包 ' + st.eqBag.length + ' / 1000';
+    }
   }
 
   // ---------- 宿主模式：右下悬浮球（手机上没键盘，靠它开关面板）----------
@@ -610,16 +715,15 @@
     document.body.appendChild(tab);
     window.__alphaTab = tab;
     setInterval(() => {
+      if (window.__alphaTab !== tab) return;
       if (!document.body.contains(tab)) document.body.appendChild(tab);
     }, 1500);
   }
 
   // 面板被游戏重绘冲掉时自动重挂
   setInterval(() => {
-    if (!document.body.contains(el)) {
-      document.body.appendChild(el);
-      window.__alphaPanel = el;
-    }
+    if (window.__alphaPanel !== el) return;   // 已被新实例接管，别再把自己塞回来
+    if (!document.body.contains(el)) document.body.appendChild(el);
   }, 1500);
 
   // 首次注入时顺手抓一次名字
