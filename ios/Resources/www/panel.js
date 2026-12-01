@@ -269,13 +269,17 @@
       <div class="sec">原版至宝 <span id="ap-zb-own" style="color:#7d766a;font-weight:400">0/15</span></div>
       <div class="eqrow">
         <select id="ap-zb-sel"></select>
-        <select id="ap-zb-grade" style="flex:0 0 78px"></select>
+        <span class="eqp" style="flex:0 0 auto;color:#8c8477">1 级</span>
       </div>
       <div class="eqrow">
         <button class="b" id="ap-zb-go" style="flex:1">发放</button>
         <button class="b" id="ap-zb-fill" style="flex:1">补齐缺失</button>
       </div>
-      <div class="hint" id="ap-zb-hint">游戏原生至宝，数值为满 Roll ×1.2</div>
+      <div class="eqrow" style="gap:12px">
+        <label class="eqp" title="至宝数值本身固定（满 Roll），无需选择"><input type="checkbox" id="ap-zb-perfect" checked disabled>数值固定</label>
+        <label class="eqp" title="穷举该至宝所有词条组合，保留专属词条，取战力最高"><input type="checkbox" id="ap-zb-best">战力最优</label>
+      </div>
+      <div class="hint" id="ap-zb-hint">游戏原生至宝，统一 1 级发放</div>
 
       <div class="sec">发装备</div>
       <div class="eqrow">
@@ -644,9 +648,6 @@
     if (!arr.length) return;
     ZB_LIST = arr;
     fillSelect($('ap-zb-sel'), arr.map(z => [String(z.i), z.name]), '14');
-    const gs = [];
-    for (let g = 15; g >= 1; g--) gs.push([String(g), g + ' 级']);
-    fillSelect($('ap-zb-grade'), gs, '15');
     zbRefresh();
   }
 
@@ -659,13 +660,55 @@
     return false;
   }
 
-  function zbGrant(z, grade) {
+  // 至宝：数值固定（满 Roll ×1.2），只有"抽哪几条副词条"随机
+  // 「战力最优」= 采样找出专属词条 + 全部候选词条，穷举组合用 bagComparePower 取最高
+  function zbBest(z, samples) {
+    const base = { key: z.zb, name: z.name, slot: z.slot, big: z.zbig };
+    const N = samples || 120;
+    const freq = {}, vals = {}, meta = {};
+    let baseItem = null;
+    for (let i = 0; i < N; i++) {
+      let it = null;
+      try { it = window.genZhibaoOf(Object.assign({}, base), 0); } catch (e) { break; }
+      if (!it) break;
+      if (!baseItem) baseItem = it;
+      (it.affixes || []).forEach(a => {
+        freq[a.k] = (freq[a.k] || 0) + 1;
+        vals[a.k] = a.val;
+        meta[a.k] = { n: a.n, t: a.t };
+      });
+    }
+    if (!baseItem) return null;
+    const keys = Object.keys(freq);
+    const special = keys.filter(k => freq[k] >= N);      // 100% 出现 = 专属词条，必须保留
+    const others = keys.filter(k => freq[k] < N);
+    const need = (baseItem.affixes || []).length - special.length;
+    if (need <= 0 || others.length < need) return baseItem;
+    const list = combosOf(others, need, 5000);
+    let best = null, bestSc = -Infinity;
+    for (let ci = 0; ci < list.length; ci++) {
+      const cand = JSON.parse(JSON.stringify(baseItem));
+      cand.affixes = special.concat(list[ci]).map(k => ({ k: k, n: meta[k].n, t: meta[k].t, val: vals[k] }));
+      let sc;
+      try { sc = window.bagComparePower(cand); } catch (e) { continue; }
+      if (typeof sc === 'number' && sc > bestSc) { bestSc = sc; best = cand; }
+    }
+    return best || baseItem;
+  }
+
+  function zbGrant(z, wantBest) {
     const st = S(); if (!st || !st.eqBag) return null;
     if (typeof window.genZhibaoOf !== 'function') return null;
     if (st.eqBag.length >= EQ_BAG_CAP) return null;
-    const statBig = Math.max(0, Math.min(14, (grade || z.grade) - 1));
-    const it = window.genZhibaoOf({ key: z.zb, name: z.name, slot: z.slot, big: z.zbig }, statBig);
+    let it = null;
+    if (wantBest) {
+      it = zbBest(z, 120);
+    } else {
+      try { it = window.genZhibaoOf({ key: z.zb, name: z.name, slot: z.slot, big: z.zbig }, 0); }
+      catch (e) { return null; }
+    }
     if (!it) return null;
+    it.id = 'z' + Math.random().toString(36).slice(2, 8);
     it.locked = false;
     st.eqBag.push(it);
     return it;
@@ -688,10 +731,10 @@
     e.stopPropagation();
     if (!ZB_LIST) { flash('至宝数据不可用', false); return; }
     const z = ZB_LIST[parseInt($('ap-zb-sel').value, 10)];
-    const grade = parseInt($('ap-zb-grade').value, 10) || z.grade;
-    const it = zbGrant(z, grade);
+    const wantBest = !!($('ap-zb-best') && $('ap-zb-best').checked);
+    const it = zbGrant(z, wantBest);
     if (!it) { flash('发放失败（背包满？）', false); return; }
-    flash('已发 ' + it.name + ' · ' + it.grade + ' 阶', true);
+    flash('已发 ' + it.name + ' · ' + it.grade + ' 级' + (wantBest ? ' · 战力最优' : ''), true);
     zbRefresh();
     $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
   });
@@ -701,8 +744,9 @@
     if (!ZB_LIST) { flash('至宝数据不可用', false); return; }
     const miss = ZB_LIST.filter(z => !zbOwned(z));
     if (!miss.length) { flash('15 件已集齐', true); return; }
+    const wantBest = !!($('ap-zb-best') && $('ap-zb-best').checked);
     let made = 0;
-    for (const z of miss) { if (zbGrant(z, z.grade)) made++; }
+    for (const z of miss) { if (zbGrant(z, wantBest)) made++; }
     flash('补齐 ' + made + ' 件', true);
     zbRefresh();
     $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
