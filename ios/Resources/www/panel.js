@@ -272,8 +272,7 @@
         <span class="eqp" style="flex:0 0 auto;color:#8c8477">1 级</span>
       </div>
       <div class="eqrow">
-        <button class="b" id="ap-zb-go" style="flex:1">发放</button>
-        <button class="b" id="ap-zb-fill" style="flex:1">补齐缺失</button>
+        <button class="b" id="ap-zb-go" style="flex:1">发放这一件</button>
       </div>
       <div class="eqrow" style="gap:12px">
         <label class="eqp" title="至宝数值本身固定（满 Roll），无需选择"><input type="checkbox" id="ap-zb-perfect" checked disabled>数值固定</label>
@@ -750,19 +749,6 @@
     const it = zbGrant(z, wantBest);
     if (!it) { flash('发放失败（背包满？）', false); return; }
     flash('已发 ' + it.name + ' · ' + it.grade + ' 级' + (wantBest ? ' · 战力最优' : ''), true);
-    zbRefresh();
-    $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
-  });
-
-  $('ap-zb-fill').addEventListener('click', function (e) {
-    e.stopPropagation();
-    if (!ZB_LIST) { flash('至宝数据不可用', false); return; }
-    const miss = ZB_LIST.filter(z => !zbOwned(z));
-    if (!miss.length) { flash('15 件已集齐', true); return; }
-    const wantBest = !!($('ap-zb-best') && $('ap-zb-best').checked);
-    let made = 0;
-    for (const z of miss) { if (zbGrant(z, wantBest)) made++; }
-    flash('补齐 ' + made + ' 件', true);
     zbRefresh();
     $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
   });
