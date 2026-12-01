@@ -50,6 +50,22 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
                                        forMainFrameOnly: true))
         // 存档恢复：必须早于页面脚本，否则会被游戏初始化时的空档覆盖
         if let restore = restoreUserScript() { ucc.addUserScript(restore) }
+
+        // 宿主标识 + 原生桥：内建面板据此启用「悬浮球 + 原生存档」
+        ucc.addUserScript(WKUserScript(source: Self.hostJS,
+                                       injectionTime: .atDocumentStart,
+                                       forMainFrameOnly: true))
+
+        // 内建辅助面板（与桌面 CDP 注入的是同一份 panel.js）
+        if let panelURL = Bundle.main.url(forResource: "panel", withExtension: "js", subdirectory: "www"),
+           let panelJS = try? String(contentsOf: panelURL, encoding: .utf8) {
+            ucc.addUserScript(WKUserScript(source: panelJS,
+                                           injectionTime: .atDocumentEnd,
+                                           forMainFrameOnly: true))
+            print("[wangu] 内建面板已注入 \(panelJS.count) 字节")
+        } else {
+            print("[wangu] ⚠️ panel.js 未打包，辅助面板不可用")
+        }
         ucc.add(self, name: "wangu")
         cfg.userContentController = ucc
 
@@ -122,6 +138,15 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     }
 
     // MARK: - JS 注入：禁缩放 / 解锁音频
+
+    /// 宿主标识 + 原生桥（在 documentStart 注入，面板在 documentEnd 才能读到）
+    private static let hostJS = """
+    window.__wanguHost = 'ios';
+    window.__wanguNative = {
+      backup: function(){ try{ window.webkit.messageHandlers.wangu.postMessage({cmd:'backup'}); }catch(e){} },
+      export: function(){ try{ window.webkit.messageHandlers.wangu.postMessage({cmd:'export'}); }catch(e){} }
+    };
+    """
 
     private static let injectJS = """
     (function(){
@@ -228,7 +253,21 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     // MARK: - WKScriptMessageHandler（预留：网页可 postMessage('wangu', ...)）
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
-        print("[wangu] msg: \(message.body)")
+        guard let body = message.body as? [String: Any],
+              let cmd = body["cmd"] as? String else {
+            print("[wangu] msg: \(message.body)")
+            return
+        }
+        switch cmd {
+        case "backup":
+            writeBackup()
+            print("[wangu] 面板请求存档备份")
+        case "export":
+            exportTapped()
+            print("[wangu] 面板请求导出存档")
+        default:
+            print("[wangu] 未知指令: \(cmd)")
+        }
     }
 
     // 内存告警：76MB 单页 + 大量 DOM 节点，先存盘再说

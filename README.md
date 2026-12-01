@@ -17,6 +17,7 @@
    │  ├─ AppDelegate.swift
    │  ├─ GameViewController.swift   WKWebView + 强制横屏 + 存档备份
    │  └─ Info.plist               只允许横屏
+   ├─ Resources/www/panel.js    内建辅助面板（注入到游戏里）
    ├─ Assets.xcassets/…         App 图标（1024）
    └─ build.sh                 一键 archive → ipa
 ```
@@ -86,6 +87,28 @@ git lfs track "game/index.html"
 | Bundle ID | `com.example.wanguxiantu` ← 建议改成你自己的 |
 
 改 Bundle ID：`ios/project.yml` 里的 `PRODUCT_BUNDLE_IDENTIFIER`。
+
+---
+
+## 内建辅助面板（随包发布，不需要电脑/调试端口）
+
+App 里自带「辅助」面板，注入方式是 `WKUserScript`（`atDocumentEnd`），**不改游戏文件一个字节**。
+
+- **入口**：屏幕右下角圆形的「辅」字球。手机上没键盘（F9 用不了），点它开关面板
+- **面板功能**（与桌面版同一份 `panel.js`）：
+
+| 区块 | 内容 |
+|---|---|
+| 实时状态 | 境界 / 修为 / 灵石 / 灵晶 / 仙玉，500ms 刷新 |
+| 开关 | 道具不消耗、数值锁定 |
+| 道具 | 搜索（名称或 id）→ 18 个分类 chips → 选中改数量（上限 999999） |
+| 货币 | 全拉满 / 各 +1亿 / 修为×10 / 清零 |
+| 其它 | **立即存档**（走原生备份）、**导出存档**（系统分享面板） |
+
+- 面板可拖动、可折叠，被游戏重绘冲掉会自动重挂
+- 手机端的「立即存档」不是写 `gameAPI`（那是 Electron 的），而是通过 `webkit.messageHandlers` 调原生，把 localStorage 备份到 `Documents/save-backup.json`
+
+源码在 `ios/Resources/www/panel.js`（由桌面版的 `tools/wangu_panel.js` 拷贝而来，本仓库内为唯一副本）。
 
 ---
 
