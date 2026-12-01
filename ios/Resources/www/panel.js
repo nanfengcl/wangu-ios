@@ -211,6 +211,10 @@
     font:11.5px inherit;padding:3px 4px;outline:none;font-family:inherit;
     -webkit-appearance:none;appearance:none}
   #alpha-panel select option{background:#131918;color:#e8d5a2}
+  #alpha-panel .eqp{flex:0 0 auto;display:flex;align-items:center;gap:3px;
+    font:11px inherit;color:#9d968a;cursor:pointer;padding:0 2px;user-select:none}
+  #alpha-panel .eqp input{width:12px;height:12px;margin:0;accent-color:#5bb389}
+  #alpha-panel .eqp:has(input:checked){color:#e8d5a2}
   #alpha-panel .eqrow input{width:52px;flex:0 0 auto;background:rgba(255,255,255,.06);
     border:1px solid rgba(230,207,146,.22);border-radius:6px;color:#e8d5a2;
     font:11.5px inherit;padding:3px 5px;outline:none;font-family:inherit;
@@ -271,7 +275,7 @@
         <select id="ap-eq-grade"></select>
         <input id="ap-eq-n" type="number" min="1" max="10" step="1" value="1" title="数量">
         <button class="b" id="ap-eq-go" style="flex:0 0 auto;padding:3px 9px">发</button>
-        <button class="b" id="ap-eq-all" style="flex:0 0 auto;padding:3px 7px" title="7 个部位各一件">整套</button>
+        <label class="eqp" id="ap-eq-pw"><input type="checkbox" id="ap-eq-perfect" checked>完美</label>
       </div>
       <div class="hint" id="ap-eq-hint">选部位/品质/等级后点「发」</div>
 
@@ -281,7 +285,6 @@
         <button class="b" data-act="ls">灵石+1亿</button>
         <button class="b" data-act="lj">灵晶+1亿</button>
         <button class="b" data-act="xy">仙玉+1亿</button>
-        <button class="b" data-act="cult">修为×10</button>
         <button class="b" data-act="zero">清零</button>
       </div>
 
@@ -442,7 +445,6 @@
     ls() { const st = S(); if (st) st.lingshi = (st.lingshi || 0) + 100000000; },
     lj() { const st = S(); if (st) st.lingjing = (st.lingjing || 0) + 100000000; },
     xy() { const st = S(); if (st) st.xianyu = (st.xianyu || 0) + 100000000; },
-    cult() { const st = S(); if (st) st.cult = (st.cult || 0) * 10; },
     zero() { const st = S(); if (st) st.lingshi = st.lingjing = st.xianyu = 0; },
     save() {
       // iOS/Android 壳：交给原生落盘（localStorage 备份到 Documents）
@@ -495,10 +497,13 @@
       if (mem.slot) $('ap-eq-slot').value = mem.slot;
       if (mem.q) $('ap-eq-q').value = mem.q;
       if (mem.grade) $('ap-eq-grade').value = mem.grade;
+      if (typeof mem.perfect === 'boolean' && $('ap-eq-perfect')) {
+        $('ap-eq-perfect').checked = mem.perfect;
+      }
     } catch (e) {}
   })();
 
-  function giveEquip(slots, qk, grade, n) {
+  function giveEquip(slots, qk, grade, n, perfect) {
     const st = S();
     if (!st || !st.eqBag) { flash('没捕获到状态', false); return 0; }
     if (typeof window.genEquipOfKind !== 'function' || typeof window.genEquip !== 'function') {
@@ -507,47 +512,56 @@
     }
     let room = EQ_BAG_CAP - st.eqBag.length;
     if (room <= 0) { flash('装备背包已满(' + EQ_BAG_CAP + ')', false); return 0; }
+
+    // 完美词条：游戏的数值 roll 全部走全局 rand(a,b)=a+random*(b-a)，
+    // 生成期间把它改成返回上界 b，主属性/词条就都取满值；Math.random 不动，
+    // 所以「抽哪几条词条」仍然随机，不会出现同一条词条重复。
+    const origRand = window.rand;
+    if (perfect && typeof origRand === 'function') {
+      window.rand = function (a, b) { return b; };
+    }
     let made = 0;
-    for (const slot of slots) {
-      for (let i = 0; i < n && made < room; i++) {
-        let it = null;
-        try {
-          it = (slot === 'random')
-            ? window.genEquip(grade, qk)
-            : window.genEquipOfKind(slot, null, grade, qk);
-        } catch (e) { break; }
-        if (!it) break;
-        it.locked = false;
-        st.eqBag.push(it);
-        made++;
+    try {
+      for (const slot of slots) {
+        for (let i = 0; i < n && made < room; i++) {
+          let it = null;
+          try {
+            it = (slot === 'random')
+              ? window.genEquip(grade, qk)
+              : window.genEquipOfKind(slot, null, grade, qk);
+          } catch (e) { break; }
+          if (!it) break;
+          it.locked = false;
+          st.eqBag.push(it);
+          made++;
+        }
       }
+    } finally {
+      if (perfect && typeof origRand === 'function') window.rand = origRand;
     }
     return made;
   }
 
-  function eqFire(all) {
+  function eqFire() {
     const slotSel = $('ap-eq-slot').value;
     const qk = $('ap-eq-q').value;
     const grade = Math.min(15, Math.max(1, parseInt($('ap-eq-grade').value, 10) || 15));
-    let n = Math.min(10, Math.max(1, parseInt($('ap-eq-n').value, 10) || 1));
-    const slots = all
-      ? ['weapon', 'offhand', 'helmet', 'armor', 'boots', 'necklace', 'ring']
-      : [slotSel];
-    const made = giveEquip(slots, qk, grade, n);
+    const n = Math.min(10, Math.max(1, parseInt($('ap-eq-n').value, 10) || 1));
+    const perfect = !!($('ap-eq-perfect') && $('ap-eq-perfect').checked);
+    const made = giveEquip([slotSel], qk, grade, n, perfect);
     const qn = (EQ_QUALS.find(q => q[0] === qk) || [, qk])[1];
     if (made > 0) {
-      flash('已发 ' + made + ' 件 · ' + qn + ' ' + grade + ' 级', true);
-      $('ap-eq-hint').textContent = '背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
+      flash('已发 ' + made + ' 件 · ' + qn + ' ' + grade + ' 级' + (perfect ? ' · 满值' : ''), true);
+      $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
       try {
         localStorage.setItem('__alphaEq', JSON.stringify({
-          slot: slotSel, q: qk, grade: grade
+          slot: slotSel, q: qk, grade: grade, perfect: perfect
         }));
       } catch (e) {}
     }
   }
 
-  $('ap-eq-go').addEventListener('click', (e) => { e.stopPropagation(); eqFire(false); });
-  $('ap-eq-all').addEventListener('click', (e) => { e.stopPropagation(); eqFire(true); });
+  $('ap-eq-go').addEventListener('click', (e) => { e.stopPropagation(); eqFire(); });
 
   el.querySelectorAll('button.b[data-act]').forEach(b => {
     b.addEventListener('click', (ev) => {
