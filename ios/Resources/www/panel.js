@@ -273,10 +273,11 @@
       </div>
       <div class="eqrow">
         <button class="b" id="ap-zb-go" style="flex:1">发放这一件</button>
+        <button class="b" id="ap-zb-fixall" style="flex:0 0 auto">现有至宝最优</button>
       </div>
       <div class="eqrow" style="gap:12px">
-        <label class="eqp" title="至宝数值本身固定（满 Roll），无需选择"><input type="checkbox" id="ap-zb-perfect" checked disabled>数值固定</label>
-        <label class="eqp" title="穷举该至宝所有词条组合，保留专属词条，取战力最高"><input type="checkbox" id="ap-zb-best">战力最优</label>
+        <label class="eqp" title="穷举词条组合，保留专属词条，取战力最高"><input type="checkbox" id="ap-zb-best">战力最优</label>
+        <label class="eqp" title="淬升会重新随机词条；勾上后在淬升完成瞬间自动改回最优"><input type="checkbox" id="ap-zb-auto" checked>淬升后自动最优</label>
       </div>
       <div class="hint" id="ap-zb-hint">游戏原生至宝，统一 1 级发放</div>
 
@@ -511,6 +512,7 @@
       '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + n + '</option>').join('');
   }
   zbInit();
+  hookCui();
 
   (function initEq() {
     fillSelect($('ap-eq-slot'), EQ_SLOTS, 'random');
@@ -710,6 +712,72 @@
     return best || baseItem;
   }
 
+  // 把某件至宝的词条重算为最优（原地改写，保留 id/强化/专属词条）
+  function zbOptimizeItem(it, samples) {
+    if (!it || !it.zb || typeof window.genZhibaoOf !== 'function') return false;
+    const base = { key: it.zb, name: it.name, slot: it.slot, big: it.zbig };
+    const N = samples || 260;
+    const freq = {}, vals = {}, meta = {};
+    for (let i = 0; i < N; i++) {
+      let sp = null;
+      try { sp = window.genZhibaoOf(Object.assign({}, base), it.zbig); } catch (e) { break; }
+      if (!sp) break;
+      (sp.affixes || []).forEach(a => {
+        freq[a.k] = (freq[a.k] || 0) + 1;
+        vals[a.k] = a.val;
+        meta[a.k] = { n: a.n, t: a.t };
+      });
+    }
+    const keys = Object.keys(freq);
+    if (!keys.length) return false;
+    const special = keys.filter(k => freq[k] >= N);
+    const others = keys.filter(k => freq[k] < N);
+    const need = (it.affixes || []).length - special.length;
+    if (need < 0) return false;
+    if (need === 0) { it.affixes = special.map(k => ({ k: k, n: meta[k].n, t: meta[k].t, val: vals[k] })); return true; }
+    if (others.length < need) return false;
+    const list = combosOf(others, need, 5000);
+    let bestAff = null, bestSc = -Infinity;
+    for (let ci = 0; ci < list.length; ci++) {
+      const aff = special.concat(list[ci]).map(k => ({ k: k, n: meta[k].n, t: meta[k].t, val: vals[k] }));
+      const clone = JSON.parse(JSON.stringify(it));
+      clone.affixes = aff;
+      let sc;
+      try { sc = window.bagComparePower(clone); } catch (e) { continue; }
+      if (typeof sc === 'number' && sc > bestSc) { bestSc = sc; bestAff = aff; }
+    }
+    if (!bestAff) return false;
+    it.affixes = bestAff;
+    return true;
+  }
+
+  // 钩住淬升：useHundun 内部会用 genZhibaoOf 重随机词条，返回后立刻改回最优
+  function hookCui() {
+    if (window.__wanguCuiHook) return;
+    const orig = window.useHundun;
+    if (typeof orig !== 'function') return;
+    window.useHundun = function (id) {
+      const r = orig.apply(this, arguments);
+      try {
+        if (!($('ap-zb-auto') && $('ap-zb-auto').checked)) return r;
+        const st = S();
+        let it = null;
+        if (st) {
+          const eq = st.equipment || {};
+          for (const k in eq) { const e = eq[k]; if (e && e.id === id) { it = e; break; } }
+          if (!it) it = (st.eqBag || []).find(e => e.id === id);
+        }
+        if (it && it.zb && zbOptimizeItem(it, 260)) {
+          if (typeof window.render === 'function') window.render();
+          if (typeof window.save === 'function') window.save();
+          flash('淬升后已自动改为最优词条', true);
+        }
+      } catch (e) {}
+      return r;
+    };
+    window.__wanguCuiHook = true;
+  }
+
   function zbGrant(z, wantBest) {
     const st = S(); if (!st || !st.eqBag) return null;
     if (typeof window.genZhibaoOf !== 'function') return null;
@@ -751,6 +819,21 @@
     flash('已发 ' + it.name + ' · ' + it.grade + ' 级' + (wantBest ? ' · 战力最优' : ''), true);
     zbRefresh();
     $('ap-eq-hint').textContent = '装备背包 ' + S().eqBag.length + ' / ' + EQ_BAG_CAP;
+  });
+
+  // 现有至宝全部刷成最优
+  $('ap-zb-fixall').addEventListener('click', function (e) {
+    e.stopPropagation();
+    const st = S(); if (!st) return;
+    const all = [];
+    const eq = st.equipment || {};
+    for (const k in eq) { if (eq[k] && eq[k].zb) all.push(eq[k]); }
+    (st.eqBag || []).forEach(it => { if (it && it.zb) all.push(it); });
+    if (!all.length) { flash('没有至宝', false); return; }
+    let ok = 0;
+    for (const it of all) { if (zbOptimizeItem(it, 220)) ok++; }
+    try { if (window.render) window.render(); if (window.save) window.save(); } catch (e) {}
+    flash('已优化 ' + ok + ' / ' + all.length + ' 件至宝', true);
   });
 
   // ---------- 清理重复装备 ----------
