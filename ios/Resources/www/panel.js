@@ -282,6 +282,13 @@
       </div>
       <div class="hint" id="ap-eq-hint">选部位/品质/等级后点「发」</div>
 
+      <div class="sec">清理</div>
+      <div class="eqrow">
+        <button class="b" id="ap-clean" style="flex:1">清理重复装备</button>
+        <label class="eqp" title="游戏会给至宝自动上锁，勾上才会清理被锁的"><input type="checkbox" id="ap-clean-lock">含锁定</label>
+      </div>
+      <div class="hint" id="ap-clean-hint">同名同阶只留强化最高的那件（第一次点只统计）</div>
+
       <div class="sec">货币</div>
       <div class="btns b3">
         <button class="b" data-act="max">全拉满</button>
@@ -608,6 +615,80 @@
     best.__pow = bestScore;                                    // 调试用
     return best;
   }
+
+  // ---------- 清理重复装备 ----------
+  let cleanArmed = false, cleanTimer = null, cleanPlan = null;
+
+  function planCleanup(includeLocked) {
+    const st = S();
+    if (!st || !st.eqBag) return null;
+    const groups = {};
+    (st.eqBag || []).forEach(it => {
+      const key = (it.name || '') + '|' + (it.q || '') + '|' + (it.grade || 0);
+      (groups[key] = groups[key] || []).push(it);
+    });
+    const doomed = [];
+    let groupsHit = 0;
+    for (const key in groups) {
+      const arr = groups[key];
+      if (arr.length < 2) continue;
+      groupsHit++;
+      // 排序：强化等级高优先；同强化比战力
+      arr.sort((a, b) => {
+        const de = (b.enh || 0) - (a.enh || 0);
+        if (de) return de;
+        const pa = (function () { try { return window.bagComparePower(a) || 0; } catch (e) { return 0; } })();
+        const pb = (function () { try { return window.bagComparePower(b) || 0; } catch (e) { return 0; } })();
+        return pb - pa;
+      });
+      for (let i = 1; i < arr.length; i++) {
+        if (!arr[i].locked || includeLocked) doomed.push(arr[i].id);
+      }
+    }
+    return { groups: groupsHit, count: doomed.length, ids: doomed };
+  }
+
+  function doCleanup(plan) {
+    const st = S();
+    if (!st || !st.eqBag) return null;
+    if (typeof window.decomposeEquipmentBatch !== 'function') return null;
+    const ids = {};
+    plan.ids.forEach(id => { ids[id] = 1; });
+    // decomposeEquipmentBatch 会跳过 locked，所以先把计划内的解开
+    (st.eqBag || []).forEach(it => { if (ids[it.id]) it.locked = false; });
+    return window.decomposeEquipmentBatch(function (it) { return !!ids[it.id]; }, true);
+  }
+
+  $('ap-clean').addEventListener('click', function (e) {
+    e.stopPropagation();
+    const hint = $('ap-clean-hint');
+    if (cleanArmed && cleanPlan) {
+      // 第二次点击：执行
+      const r = doCleanup(cleanPlan);
+      cleanArmed = false;
+      cleanPlan = null;
+      if (cleanTimer) { clearTimeout(cleanTimer); cleanTimer = null; }
+      if (!r) { flash('分解失败', false); return; }
+      hint.textContent = '已分解 ' + r.count + ' 件 · 得 ' + fmt(r.lingshi) + ' 灵石' +
+                         (r.enhance ? ' · 强化石 ×' + r.enhance : '');
+      flash('已分解 ' + r.count + ' 件', true);
+      return;
+    }
+    // 第一次点击：只统计
+    const includeLocked = !!($('ap-clean-lock') && $('ap-clean-lock').checked);
+    cleanPlan = planCleanup(includeLocked);
+    if (!cleanPlan) { flash('没捕获到状态', false); return; }
+    if (!cleanPlan.count) { hint.textContent = '没有可清理的重复装备'; flash('无需清理', true); return; }
+    cleanArmed = true;
+    hint.textContent = '将分解 ' + cleanPlan.count + ' 件（' + cleanPlan.groups + ' 组重复' +
+                       (includeLocked ? '，含锁定' : '，跳过锁定') + '）· 再点一次执行';
+    flash('再点一次确认（6 秒内）', true);
+    if (cleanTimer) clearTimeout(cleanTimer);
+    cleanTimer = setTimeout(function () {
+      cleanArmed = false; cleanPlan = null;
+      $('ap-clean-hint').textContent = '同名同阶只留强化最高的那件（第一次点只统计）';
+    }, 6000);
+  });
 
   function eqFire() {
     const slotSel = $('ap-eq-slot').value;
