@@ -5,6 +5,13 @@ permissions:
   contents: write          # 需要推送 dist 分支
 
 on:
+  # 推送到 main 自动构建（改了游戏、iOS 工程或工作流本身时触发）
+  push:
+    branches: [ main ]
+    paths:
+      - 'game/**'
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
     inputs:
       game_url:
