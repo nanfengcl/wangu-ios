@@ -178,6 +178,21 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
                 self.diagLabel.text = base + " css=" + css
             }
         }
+
+        // 二次校正：iOS 的 zoomScale 基准可能不是 1，读回真实 innerHeight 再收敛到 900
+        webView.evaluateJavaScript("window.innerHeight") { v, _ in
+            guard let h = (v as? NSNumber)?.doubleValue, h > 100 else { return }
+            let k = h / 900.0                       // >1 说明还太高，需要再缩小
+            guard abs(k - 1) > 0.02 else { return }
+            DispatchQueue.main.async {
+                let sv2 = self.webView.scrollView
+                let target = sv2.zoomScale / k
+                sv2.setZoomScale(target, animated: false)
+                let inset2 = max(0, (self.webView.bounds.width - 1600.0 * target) / 2)
+                sv2.contentInset = UIEdgeInsets(top: 0, left: inset2, bottom: 0, right: inset2)
+                self.diagLabel.text = (self.diagLabel.text ?? "") + " fix=" + String(format: "%.3f", Double(k))
+            }
+        }
     }
 
     // MARK: - JS 注入：禁缩放 / 解锁音频
