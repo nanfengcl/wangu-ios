@@ -1,0 +1,28 @@
+name: probe
+
+# 诊断用：确认 Actions 能否在这台仓库上跑起来
+# - linux 任务：验证 Actions 是否整体可用
+# - macos 任务：验证 macOS runner 是否可用（免费额度/账单限制会在这里暴露）
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/probe.yml'
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: hello
+        run: |
+          echo "linux runner ok"
+          uname -a
+  macos:
+    runs-on: macos-14
+    steps:
+      - name: hello
+        run: |
+          echo "macos runner ok"
+          sw_vers
+          xcodebuild -version
