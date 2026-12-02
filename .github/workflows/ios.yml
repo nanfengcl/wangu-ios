@@ -21,7 +21,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14          # Xcode 15，自带 xcodegen 可 brew 装
+    runs-on: macos-15                # 实测可用；macos-14 在本账号解析为 arm64 不受支持
     timeout-minutes: 45
 
     steps:
