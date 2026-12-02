@@ -1,8 +1,8 @@
 name: probe
 
-# 诊断用：确认 Actions 能否在这台仓库上跑起来
-# - linux 任务：验证 Actions 是否整体可用
-# - macos 任务：验证 macOS runner 是否可用（免费额度/账单限制会在这里暴露）
+# 诊断用：找出这个账号能用的 macOS runner 标签
+# macos-14 / macos-latest 会解析成 macos-14-arm64-us-default（账号不支持）
+# 这里并行试几个别的标签，看哪个能真正分到机器
 on:
   push:
     branches: [ main ]
@@ -11,20 +11,22 @@ on:
   workflow_dispatch:
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  mac13:
+    runs-on: macos-13
     steps:
       - name: hello
-        run: |
-          echo "linux runner ok"
-          uname -a
-  macos:
-    runs-on: macos-14
-    steps:
-      - name: hello
-        run: |
-          echo "macos runner ok"
-          sw_vers
-          xcodebuild -version
+        run: sw_vers && xcodebuild -version
 
-# trigger 20261202-180648
+  mac15:
+    runs-on: macos-15
+    steps:
+      - name: hello
+        run: sw_vers && xcodebuild -version
+
+  mac14_intel:
+    # 显式 Intel 版（部分账号只有 x86_64 可用）
+    runs-on: macos-14-large
+    continue-on-error: true
+    steps:
+      - name: hello
+        run: sw_vers && xcodebuild -version
