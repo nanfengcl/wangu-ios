@@ -1188,10 +1188,18 @@
     tab.addEventListener('click', (e) => { stopEvt(e); });
     // 页面若被整体缩小（PC 比例模式），把面板按 1/scale 放大，保证字号可读
     (function compensateZoom() {
+      // Android：WebView 的 initialScale 会体现在 visualViewport.scale
+      // iOS：页面本身不缩放，但 WebView 被裁成 16:9 黑边窗口，按 16:9 反推
       const vv = window.visualViewport;
-      const sc = vv && vv.scale ? vv.scale : 1;
-      if (!sc || sc >= 0.95) return;
-      const z = 1 / sc;
+      let z = 1;
+      if (vv && vv.scale && vv.scale < 0.95) {
+        z = 1 / vv.scale;
+      } else {
+        const sw = window.screen.width || 0, sh = window.screen.height || 0;
+        const frameW = Math.min(sw, sh * 16 / 9);
+        if (frameW > 100) z = window.innerWidth / frameW;
+      }
+      if (!(z > 1.05)) return;
       el.style.zoom = z.toFixed(3);
       el.style.maxHeight = Math.round((window.innerHeight / z) * 0.62) + 'px';
       el.style.right = '6px';
