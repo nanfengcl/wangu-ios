@@ -237,7 +237,6 @@
       <div class="dot" id="ap-dot"></div>
       <div class="t">万古仙途 · 调试面板</div>
       <button id="ap-min" title="折叠">—</button>
-      <button id="ap-close" title="关闭">✕</button>
     </div>
     <div class="bd">
       <div class="sec">实时状态</div>
@@ -650,6 +649,41 @@
     return best;
   }
 
+  // ---------- 窄屏自适应 ----------
+  // 手机/平板：让游戏走它自己的移动端排版（移除 reso-fit 固定分辨率缩放），
+  // 并修正三处布局问题：app-shell 被 16:9 锁宽、装备页背包列表高度塌成 0。
+  (function fitNarrowLayout() {
+    if (document.getElementById('ap-gamefix')) return;
+    const st = document.createElement('style');
+    st.id = 'ap-gamefix';
+    st.textContent = `
+@media (max-width:960px){
+  .app-shell{aspect-ratio:auto !important;width:100vw !important;max-width:none !important;
+    height:100vh !important;transform:none !important}
+  .equip-grid3{grid-template-rows:auto auto !important;height:auto !important;min-height:0 !important}
+  .card.eg-bag{height:auto !important;overflow:visible !important}
+  .card.eg-bag .eq-bag-list{flex:0 0 auto !important;height:420px !important;max-height:none !important;
+    overflow-y:auto !important;-webkit-overflow-scrolling:touch}
+}
+`;
+    (document.head || document.documentElement).appendChild(st);
+
+    const applyMobile = () => {
+      try {
+        if (window.innerWidth > 960) return;
+        const shell = document.querySelector('.app-shell');
+        if (!shell) return;
+        document.body.classList.remove('reso-fit');
+        ['width', 'height', 'maxWidth', 'aspectRatio', 'transform',
+         'transformOrigin', 'borderRadius', 'border', 'boxShadow', 'flex']
+          .forEach(k => { shell.style[k] = ''; });
+      } catch (e) {}
+    };
+    applyMobile();
+    [300, 1200, 3000].forEach(t => setTimeout(applyMobile, t));
+    window.addEventListener('resize', () => setTimeout(applyMobile, 60));
+  })();
+
   // ---------- 原版至宝（15 件）----------
 
   function zbInit() {
@@ -1021,10 +1055,6 @@
 
   // 折叠 / 关闭
   $('ap-min').addEventListener('click', () => el.classList.toggle('min'));
-  $('ap-close').addEventListener('click', () => {
-    el.remove(); window.__alphaPanel = null;
-    if (window.__ncTimer) { clearInterval(window.__ncTimer); window.__ncTimer = null; }
-  });
 
   // 拖拽
   let drag = null;
