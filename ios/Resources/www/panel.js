@@ -236,7 +236,6 @@
     <div class="hd">
       <div class="dot" id="ap-dot"></div>
       <div class="t">万古仙途 · 调试面板</div>
-      <button id="ap-min" title="折叠">—</button>
     </div>
     <div class="bd">
       <div class="sec">实时状态</div>
@@ -662,8 +661,20 @@
     height:100vh !important;transform:none !important}
   .equip-grid3{grid-template-rows:auto auto !important;height:auto !important;min-height:0 !important}
   .card.eg-bag{height:auto !important;overflow:visible !important}
-  .card.eg-bag .eq-bag-list{flex:0 0 auto !important;height:420px !important;max-height:none !important;
+  .card.eg-bag .eq-bag-list{flex:0 0 auto !important;height:228px !important;max-height:none !important;
     overflow-y:auto !important;-webkit-overflow-scrolling:touch}
+  #view[data-page="equip"] .eg-doll{height:196px !important;min-height:0 !important;overflow-y:auto !important}
+  #view[data-page="equip"] .eg-detail{height:196px !important;min-height:0 !important}
+  #view[data-page="equip"] .eg-detail .equip-detail{overflow-y:auto !important}
+  #alpha-panel{width:min(46vw,286px) !important;max-height:56vh !important;top:40px !important;right:8px !important}
+  #alpha-panel .bd{padding:8px 9px 10px !important}
+  #alpha-panel .hd{padding:7px 9px !important}
+  .nav .tab{position:relative !important}
+  /* 洞府等页的战斗标记是可见元素，会把文字顶偏；窄屏隐藏，统一居中 */
+  .nav .tab .battle-indicator{display:none !important}
+  /* 红点带 margin-left:auto 会把导航文字推到左边，改成绝对定位 */
+  .nav .tab .reddot{margin-left:0 !important;position:absolute !important;right:8px !important;
+    top:50% !important;transform:translateY(-50%) !important}
 }
 `;
     (document.head || document.documentElement).appendChild(st);
@@ -1054,16 +1065,39 @@
   });
 
   // 折叠 / 关闭
-  $('ap-min').addEventListener('click', () => el.classList.toggle('min'));
 
   // 拖拽
   let drag = null;
-  el.querySelector('.hd').addEventListener('mousedown', (e) => {
+  const hd = el.querySelector('.hd');
+  hd.addEventListener('mousedown', (e) => {
     if (e.target.tagName === 'BUTTON') return;
     const r = el.getBoundingClientRect();
     drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     e.preventDefault();
   });
+  // 触摸拖拽：手机上手指按住标题栏即可移动面板
+  hd.addEventListener('touchstart', (e) => {
+    if (e.target.tagName === 'BUTTON') return;
+    const t = e.touches[0], r = el.getBoundingClientRect();
+    drag = { dx: t.clientX - r.left, dy: t.clientY - r.top };
+    el.style.right = 'auto';
+    el.style.left = r.left + 'px';
+    el.style.top = r.top + 'px';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  hd.addEventListener('touchmove', (e) => {
+    if (!drag) return;
+    const t = e.touches[0];
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = t.clientX - drag.dx, y = t.clientY - drag.dy;
+    x = Math.max(0, Math.min(window.innerWidth - w, x));
+    y = Math.max(0, Math.min(window.innerHeight - 40, y));
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.style.right = 'auto';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  hd.addEventListener('touchend', () => { drag = null; }, { passive: true });
   window.addEventListener('mousemove', (e) => {
     if (!drag) return;
     el.style.left = (e.clientX - drag.dx) + 'px';
