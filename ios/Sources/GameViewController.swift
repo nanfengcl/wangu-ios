@@ -24,7 +24,6 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
         view.backgroundColor = bg
         setupWebView()
         setupSpinner()
-        setupExportButton()
         loadGame()
 
         NotificationCenter.default.addObserver(self,
@@ -151,9 +150,9 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     private static let injectJS = """
     (function(){
       var m = document.querySelector('meta[name=viewport]');
-      if (m) { m.setAttribute('content','width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover'); }
+      if (m) { m.setAttribute('content','width=1600,user-scalable=no,viewport-fit=cover'); }
       else { m = document.createElement('meta'); m.name='viewport';
-             m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';
+             m.content='width=1600,user-scalable=no,viewport-fit=cover';
              document.head.appendChild(m); }
       document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, {passive:false});
       document.addEventListener('dblclick', function(e){ e.preventDefault(); }, {passive:false});
@@ -227,7 +226,7 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
                 .appendingPathComponent("万古仙途-存档-\(Int(Date().timeIntervalSince1970)).json")
             try? json.data(using: .utf8)?.write(to: tmp)
             let vc = UIActivityViewController(activityItems: [tmp], applicationActivities: nil)
-            vc.popoverPresentationController?.sourceView = self.exportButton
+            vc.popoverPresentationController?.sourceView = self.view
             self.present(vc, animated: true)
         }
     }
