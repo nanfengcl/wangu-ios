@@ -8,6 +8,7 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     private var exportButton: UIButton!
     private var diagLabel: UILabel!
     private var didFit = false
+    private var lastSized = CGSize.zero
 
     private let bg = UIColor(red: 0.047, green: 0.067, blue: 0.055, alpha: 1.0)
     private var backupURL: URL {
@@ -141,35 +142,40 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
         webView.loadFileURL(file, allowingReadAccessTo: dir)
     }
 
-    // MARK: - 布局：16:9 等比居中，黑边填充（不拉伸变形）
+    // MARK: - 布局：全屏 + 按 900 CSS 高缩放（与 PC 一致，两侧留黑边）
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        webView.frame = view.bounds                 // 全屏；黑边由页面缩放自然产生
-        if !didFit { return }
-        DispatchQueue.main.async { self.applyPCScale() }
+        webView.frame = view.bounds
+        guard didFit, webView.bounds.size != lastSized else { return }
+        lastSized = webView.bounds.size
+        DispatchQueue.main.async { [weak self] in self?.applyPCScale() }
     }
 
-    /// 让 CSS 视口高度正好是 900：scale = (屏幕高/900) / (屏宽/1600)
     private func applyPCScale() {
-        let sw = webView.bounds.width, sh = webView.bounds.height
+        let sw = webView.bounds.width
+        let sh = webView.bounds.height
         guard sw > 1, sh > 1 else { return }
+
         let sv = webView.scrollView
         sv.minimumZoomScale = 0.2
         sv.maximumZoomScale = 5.0
-        // 绝对页面缩放：1 CSS px = z pt，使 900 CSS 高正好等于屏幕高
-        // 视口由 meta 固定为 1600 CSS 宽，因此 1600×z pt 通常窄于屏幕 -> 左右自然留黑边
+
+        // 1 CSS px = z pt，使 900 CSS 高正好等于屏幕高
         let z = sh / 900.0
         sv.setZoomScale(z, animated: false)
-        let contentW = 1600.0 * z
-        let inset = max(0, (sw - contentW) / 2)
+
+        // 1600 CSS 宽 × z 通常窄于屏幕 -> 左右补等宽内边距，黑边对称
+        let inset = max(0, (sw - 1600.0 * z) / 2)
         sv.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
-        webView.evaluateJavaScript(
-            "'w='+Math.round(innerWidth)+' h='+Math.round(innerHeight)+' dpr='+devicePixelRatio+"
-            "' sc='+(window.visualViewport?visualViewport.scale.toFixed(3):'?')"
-        ) { v, _ in
+
+        diagLabel.text = String(format: "z=%.3f frame=%.0fx%.0f", Double(z), Double(sw), Double(sh))
+
+        webView.evaluateJavaScript("Math.round(innerWidth)+'x'+Math.round(innerHeight)") { v, _ in
+            let css = (v as? String) ?? "?"
             DispatchQueue.main.async {
-                self.diagLabel.text = "z=\(String(format: "%.3f", z)) \(v as? String ?? "") frame=\(Int(sw))x\(Int(sh))"
+                let base = self.diagLabel.text ?? ""
+                self.diagLabel.text = base + " css=" + css
             }
         }
     }
