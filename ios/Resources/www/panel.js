@@ -656,6 +656,10 @@
     const st = document.createElement('style');
     st.id = 'ap-gamefix';
     st.textContent = `
+/* 导航红点若带 margin-left:auto 会把该行文字顶到左边（洞府），并影响对齐 */
+.nav .tab{position:relative !important}
+.nav .tab .reddot{margin-left:0 !important;position:absolute !important;right:8px !important;
+  top:50% !important;transform:translateY(-50%) !important}
 @media (max-width:960px){
   .app-shell{aspect-ratio:auto !important;width:100vw !important;max-width:none !important;
     height:100vh !important;transform:none !important;
@@ -686,10 +690,6 @@
   #alpha-panel{width:min(46vw,286px) !important;max-height:56vh !important;top:40px !important;right:8px !important}
   #alpha-panel .bd{padding:8px 9px 10px !important}
   #alpha-panel .hd{padding:7px 9px !important}
-  .nav .tab{position:relative !important}
-  .nav .tab .battle-indicator{display:none !important}
-  .nav .tab .reddot{margin-left:0 !important;position:absolute !important;right:6px !important;
-    top:50% !important;transform:translateY(-50%) !important}
 }
 `;
     (document.head || document.documentElement).appendChild(st);
