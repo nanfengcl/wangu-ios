@@ -658,22 +658,37 @@
     st.textContent = `
 @media (max-width:960px){
   .app-shell{aspect-ratio:auto !important;width:100vw !important;max-width:none !important;
-    height:100vh !important;transform:none !important}
-  .equip-grid3{grid-template-rows:auto auto !important;height:auto !important;min-height:0 !important}
+    height:100vh !important;transform:none !important;
+    grid-template-columns:150px minmax(0,1fr) !important}
+  .nav{padding:5px 4px !important}
+  .nav .tab{padding:5px 2px !important;font-size:11.5px !important;gap:5px !important;min-height:0 !important}
+  .equip-grid3{grid-template-columns:1.3fr .9fr !important;grid-template-rows:auto auto !important;
+    height:auto !important;min-height:0 !important;gap:7px !important}
+  .eg-doll{height:176px !important;min-height:0 !important;overflow-y:auto !important}
+  .eg-detail{height:176px !important;min-height:0 !important}
+  .eg-detail .equip-detail{overflow-y:auto !important}
   .card.eg-bag{height:auto !important;overflow:visible !important}
-  .card.eg-bag .eq-bag-list{flex:0 0 auto !important;height:228px !important;max-height:none !important;
+  .card.eg-bag .eq-bag-list{flex:0 0 auto !important;height:168px !important;max-height:none !important;
     overflow-y:auto !important;-webkit-overflow-scrolling:touch}
-  #view[data-page="equip"] .eg-doll{height:196px !important;min-height:0 !important;overflow-y:auto !important}
-  #view[data-page="equip"] .eg-detail{height:196px !important;min-height:0 !important}
-  #view[data-page="equip"] .eg-detail .equip-detail{overflow-y:auto !important}
+  .eg-mats{padding:6px 9px !important}
+  .eg-mats h3{font-size:12px !important;margin-bottom:1px !important}
+  .eg-mats .muted{font-size:9.5px !important;margin-bottom:3px !important}
+  .eg-mats .eq-material-grid{gap:5px !important}
+  .eg-mats .eq-card{min-height:0 !important;padding:4px 6px !important}
+  .eg-mats .eq-card .eq-title{font-size:11px !important;line-height:1.2 !important}
+  .eg-mats .eq-card .eq-affix{display:none !important}
+  .eg-mats .eq-card .eq-btns{display:flex !important;flex-direction:row !important;
+    gap:4px !important;margin-top:4px !important}
+  .eg-mats .eq-card .eq-btns button{padding:2px 4px !important;font-size:9px !important;
+    min-height:0 !important;line-height:1.2 !important}
+  /* 禁用态的说明性按钮（"当前等级必成，无需辅材"）在窄屏纯占地方，隐藏 */
+  .eg-mats .eq-card .eq-btns button[disabled]{display:none !important}
   #alpha-panel{width:min(46vw,286px) !important;max-height:56vh !important;top:40px !important;right:8px !important}
   #alpha-panel .bd{padding:8px 9px 10px !important}
   #alpha-panel .hd{padding:7px 9px !important}
   .nav .tab{position:relative !important}
-  /* 洞府等页的战斗标记是可见元素，会把文字顶偏；窄屏隐藏，统一居中 */
   .nav .tab .battle-indicator{display:none !important}
-  /* 红点带 margin-left:auto 会把导航文字推到左边，改成绝对定位 */
-  .nav .tab .reddot{margin-left:0 !important;position:absolute !important;right:8px !important;
+  .nav .tab .reddot{margin-left:0 !important;position:absolute !important;right:6px !important;
     top:50% !important;transform:translateY(-50%) !important}
 }
 `;
@@ -1171,6 +1186,19 @@
       tab.style.opacity = hidden ? '1' : '.55';
     }, { passive: false });
     tab.addEventListener('click', (e) => { stopEvt(e); });
+    // 页面若被整体缩小（PC 比例模式），把面板按 1/scale 放大，保证字号可读
+    (function compensateZoom() {
+      const vv = window.visualViewport;
+      const sc = vv && vv.scale ? vv.scale : 1;
+      if (!sc || sc >= 0.95) return;
+      const z = 1 / sc;
+      el.style.zoom = z.toFixed(3);
+      el.style.maxHeight = Math.round((window.innerHeight / z) * 0.62) + 'px';
+      el.style.right = '6px';
+      el.style.top = '22px';
+      tab.style.zoom = z.toFixed(3);
+    })();
+
     window.__alphaPanelToggle = () => {
       const hidden = el.style.display === 'none';
       el.style.display = hidden ? '' : 'none';
