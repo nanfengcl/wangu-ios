@@ -63,3 +63,5 @@ echo
 echo "✅ 完成 → ios/build/Wangu.ipa"
 
 # build trigger 20261202-180648
+
+# retrigger 184841
