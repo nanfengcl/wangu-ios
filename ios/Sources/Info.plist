@@ -24,6 +24,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 
+	<!-- 关键：声明启动屏。缺少这个键时 iOS 会把 App 当作老应用，
+	     以 320x480/320x568 兼容模式渲染并整体放大，导致四周大片黑边 -->
+	<key>UILaunchScreen</key>
+	<dict/>
+
 	<!-- 只允许横屏：游戏是 16:9 横屏布局 -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
