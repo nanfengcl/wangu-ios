@@ -146,65 +146,32 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        webView.frame = view.bounds
+        // 16:9 居中：这样 width=1600 的视口 fit-width 后正好是 1600x900
+        let aspect: CGFloat = 16.0 / 9.0
+        var w = view.bounds.width
+        var h = w / aspect
+        if h > view.bounds.height { h = view.bounds.height; w = h * aspect }
+        webView.frame = CGRect(x: view.bounds.midX - w / 2,
+                               y: view.bounds.midY - h / 2,
+                               width: w, height: h)
         guard didFit, webView.bounds.size != lastSized else { return }
         lastSized = webView.bounds.size
-        DispatchQueue.main.async { [weak self] in self?.applyPCScale() }
+        DispatchQueue.main.async { [weak self] in self?.updateDiag() }
     }
 
-    private func applyPCScale() { fitTo900(0) }
+    private func applyPCScale() { updateDiag() }
 
-    /// 反复收敛：让 CSS 视口高度精确等于 900（16:9，与 PC 一致）
-    /// WKWebView 会在内容加载后重置 minimumZoomScale，所以每轮都要重设并重算
-    private func fitTo900(_ attempt: Int) {
-        guard attempt < 5 else { return }
-        let sw = webView.bounds.width
-        let sh = webView.bounds.height
-        guard sw > 1, sh > 1 else { return }
-
-        let sv = webView.scrollView
-        let target = sh / 900.0                 // 期望的页面缩放
-        sv.minimumZoomScale = 0.1               // 放足够低，避免被 fit-width 卡住
-        sv.maximumZoomScale = 5.0
-        sv.bouncesZoom = false
-        sv.setZoomScale(target, animated: false)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self = self else { return }
-            self.webView.evaluateJavaScript("Math.round(innerHeight)") { v, _ in
-                let h = (v as? NSNumber)?.doubleValue ?? 0
-                DispatchQueue.main.async {
-                    if h > 100 && abs(h - 900) <= 5 {
-                        self.centerContent()
-                        self.updateDiag(zoom: sv.zoomScale, css: "1600x" + String(Int(h)))
-                    } else if h > 100 {
-                        // 按实际偏差再缩放一次
-                        let scale = sv.zoomScale * (h / 900.0)
-                        sv.minimumZoomScale = 0.1
-                        sv.setZoomScale(scale, animated: false)
-                        self.centerContent()
-                        self.updateDiag(zoom: scale, css: "1600x" + String(Int(h)))
-                        self.fitTo900(attempt + 1)
-                    } else {
-                        self.fitTo900(attempt + 1)
-                    }
-                }
+    /// 只报数，不做缩放：16:9 的框 + width=1600 的视口，
+    /// fit-width 缩放本身就等于 屏高/900，CSS 视口自然是 1600x900。
+    private func updateDiag() {
+        let f = webView.bounds
+        webView.evaluateJavaScript("Math.round(innerWidth)+'x'+Math.round(innerHeight)") { v, _ in
+            let css = (v as? String) ?? "?"
+            DispatchQueue.main.async {
+                self.diagLabel.text = String(format: "frame=%.0fx%.0f css=%@",
+                                             Double(f.width), Double(f.height), css)
             }
         }
-    }
-
-    /// 内容比屏幕窄时左右居中（黑边对称）
-    private func centerContent() {
-        let sw = self.webView.bounds.width
-        let visible = 1600.0 * webView.scrollView.zoomScale
-        let inset = max(0, (sw - visible) / 2)
-        webView.scrollView.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
-    }
-
-    private func updateDiag(zoom: CGFloat, css: String) {
-        let f = webView.bounds
-        diagLabel.text = String(format: "z=%.3f frame=%.0fx%.0f css=%@",
-                                Double(zoom), Double(f.width), Double(f.height), css)
     }
 
     // MARK: - JS 注入：禁缩放 / 解锁音频
