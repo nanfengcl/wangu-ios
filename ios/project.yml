@@ -28,11 +28,13 @@ targets:
       # 如果写成 path: Resources（父目录），会变成 Resources/www/... 导致白屏。
       - path: Resources/www
         type: folder
-    info:
-      path: Sources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.wanguxiantu
+        # 使用我们自己的 Info.plist（UILaunchScreen/横屏/App 名都在里面）。
+        # 不能用 xcodegen 的 info: 块——它会重新生成并覆盖掉这些键。
+        INFOPLIST_FILE: Sources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         PRODUCT_NAME: WanguXiantu
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
