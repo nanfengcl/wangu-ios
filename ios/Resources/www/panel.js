@@ -1139,14 +1139,38 @@
     el.style.right = 'auto';
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
-  hd.addEventListener('touchend', () => { drag = null; }, { passive: true });
+  hd.addEventListener('touchend', () => {
+    if (drag) savePanelPos();
+    drag = null;
+  }, { passive: true });
   window.addEventListener('mousemove', (e) => {
     if (!drag) return;
     el.style.left = (e.clientX - drag.dx) + 'px';
     el.style.top = (e.clientY - drag.dy) + 'px';
     el.style.right = 'auto';
   });
-  window.addEventListener('mouseup', () => { drag = null; });
+  const savePanelPos = () => {
+    try {
+      localStorage.setItem('__alphaPanelPos', JSON.stringify({
+        x: parseFloat(el.style.left) || 0,
+        y: parseFloat(el.style.top) || 0,
+        z: parseFloat(el.style.zoom) || 1
+      }));
+    } catch (e) {}
+  };
+  window.addEventListener('mouseup', () => {
+    if (drag) savePanelPos();
+    drag = null;
+  });
+  // 面板位置还原（面板被重新注入时也能回原位）
+  try {
+    const sp = JSON.parse(localStorage.getItem('__alphaPanelPos') || 'null');
+    if (sp && typeof sp.x === 'number' && sp.x >= 0) {
+      el.style.left = sp.x + 'px';
+      el.style.top = sp.y + 'px';
+      el.style.right = 'auto';
+    }
+  } catch (e) {}
 
   // F9 显隐
   window.addEventListener('keydown', (e) => {
@@ -1217,10 +1241,29 @@
       tab.style.right = 'auto';
       tab.style.bottom = 'auto';
     };
-    try {
-      const saved = JSON.parse(localStorage.getItem('__alphaTabPos') || 'null');
-      if (saved && typeof saved.x === 'number') applyTabPos(saved.x, saved.y);
-    } catch (e) {}
+    let tabPosTimer = null;
+    const saveTabPosNow = () => {
+      try {
+        localStorage.setItem('__alphaTabPos', JSON.stringify({
+          x: parseFloat(tab.style.left) || 0,
+          y: parseFloat(tab.style.top) || 0,
+          z: parseFloat(tab.style.zoom) || 1
+        }));
+      } catch (e) {}
+    };
+    const saveTabPosSoon = () => {
+      if (tabPosTimer) return;
+      tabPosTimer = setTimeout(() => { tabPosTimer = null; saveTabPosNow(); }, 120);
+    };
+    const restoreTabPos = () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('__alphaTabPos') || 'null');
+        if (!saved || typeof saved.x !== 'number') return false;
+        applyTabPos(saved.x, saved.y);
+        return true;
+      } catch (e) { return false; }
+    };
+    restoreTabPos();
 
     let tabDrag = null, tabMoved = false;
     tab.addEventListener('touchstart', (e) => {
@@ -1238,17 +1281,14 @@
       // 手指位移是缩放后的，所以要先除以 zoom，否则会跟手过快
       const z = parseFloat(tab.style.zoom) || 1;
       applyTabPos((t.clientX - tabDrag.dx) / z, (t.clientY - tabDrag.dy) / z);
+      saveTabPosSoon();                       // 拖动过程中就落盘，防止中途被重置
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
     tab.addEventListener('touchend', (e) => {
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
       if (tabMoved) {
-        try {
-          localStorage.setItem('__alphaTabPos', JSON.stringify({
-            x: parseFloat(tab.style.left) || 0, y: parseFloat(tab.style.top) || 0
-          }));
-        } catch (err) {}
+        saveTabPosNow();
         tabDrag = null; tabMoved = false;
         return;
       }
@@ -1289,6 +1329,10 @@
     setInterval(() => {
       if (window.__alphaTab !== tab) return;
       if (!document.body.contains(tab)) document.body.appendChild(tab);
+      // 位置被清掉（例如面板被重新注入/重建）就还原回去
+      if (!tab.style.left || !tab.style.top) {
+        if (!restoreTabPos()) { applyTabPos(window.innerWidth - 60, window.innerHeight - 120); }
+      }
     }, 1500);
   }
 
