@@ -10,7 +10,9 @@ final class GameViewController: UIViewController, WKScriptMessageHandler {
     private var didFit = false
     private var lastSized = CGSize.zero
 
-    private let bg = UIColor(red: 0.047, green: 0.067, blue: 0.055, alpha: 1.0)
+    // 16:9 两侧留白用游戏外框的米色，而不是纯黑：
+    // 这样悬浮球拖到两侧依然看得见，视觉上也像游戏背景延伸
+    private let bg = UIColor(red: 0.969, green: 0.957, blue: 0.914, alpha: 1.0)
     private var backupURL: URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return dir.appendingPathComponent("save-backup.json")
