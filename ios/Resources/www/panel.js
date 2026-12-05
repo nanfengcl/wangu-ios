@@ -648,6 +648,32 @@
     return best;
   }
 
+  // ---------- 保住滚动位置：游戏重绘会把页面弹回顶部 ----------
+  (function hookRender() {
+    if (window.__wanguRenderHook) return;
+    const orig = window.render;
+    if (typeof orig !== 'function') return;
+    window.render = function () {
+      const m = document.querySelector('.main');
+      const bag = document.querySelector('#view .eq-bag-list');
+      const det = document.querySelector('#view .equip-detail');
+      const s1 = m ? m.scrollTop : 0;
+      const s2 = bag ? bag.scrollTop : 0;
+      const s3 = det ? det.scrollTop : 0;
+      const r = orig.apply(this, arguments);
+      requestAnimationFrame(function () {
+        const m2 = document.querySelector('.main');
+        if (m2 && s1) m2.scrollTop = s1;
+        const b2 = document.querySelector('#view .eq-bag-list');
+        if (b2 && s2) b2.scrollTop = s2;
+        const d2 = document.querySelector('#view .equip-detail');
+        if (d2 && s3) d2.scrollTop = s3;
+      });
+      return r;
+    };
+    window.__wanguRenderHook = true;
+  })();
+
   // ---------- 窄屏自适应 ----------
   // 手机/平板：让游戏走它自己的移动端排版（移除 reso-fit 固定分辨率缩放），
   // 并修正三处布局问题：app-shell 被 16:9 锁宽、装备页背包列表高度塌成 0。
@@ -1177,15 +1203,56 @@
       font: '700 15px/1 "PingFang SC","Microsoft YaHei",sans-serif',
       WebkitBackdropFilter: 'blur(6px)', backdropFilter: 'blur(6px)'
     });
-    const stopEvt = (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
-    tab.addEventListener('touchstart', stopEvt, { passive: false });
+    // 悬浮球：点按开关面板，拖动可移动（位置记忆到 localStorage）
+    const TAB_SIZE = 42;
+    const applyTabPos = (x, y) => {
+      const maxX = Math.max(4, window.innerWidth - TAB_SIZE - 4);
+      const maxY = Math.max(4, window.innerHeight - TAB_SIZE - 4);
+      const px = Math.min(maxX, Math.max(4, x));
+      const py = Math.min(maxY, Math.max(4, y));
+      tab.style.left = px + 'px';
+      tab.style.top = py + 'px';
+      tab.style.right = 'auto';
+      tab.style.bottom = 'auto';
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('__alphaTabPos') || 'null');
+      if (saved && typeof saved.x === 'number') applyTabPos(saved.x, saved.y);
+    } catch (e) {}
+
+    let tabDrag = null, tabMoved = false;
+    tab.addEventListener('touchstart', (e) => {
+      e.stopPropagation();
+      const t = e.touches[0], r = tab.getBoundingClientRect();
+      tabDrag = { dx: t.clientX - r.left, dy: t.clientY - r.top, sx: t.clientX, sy: t.clientY };
+      tabMoved = false;
+    }, { passive: false });
+    tab.addEventListener('touchmove', (e) => {
+      if (!tabDrag) return;
+      const t = e.touches[0];
+      if (!tabMoved && Math.abs(t.clientX - tabDrag.sx) + Math.abs(t.clientY - tabDrag.sy) > 10) tabMoved = true;
+      if (!tabMoved) return;
+      applyTabPos(t.clientX - tabDrag.dx, t.clientY - tabDrag.dy);
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
     tab.addEventListener('touchend', (e) => {
-      stopEvt(e);
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+      if (tabMoved) {
+        try {
+          localStorage.setItem('__alphaTabPos', JSON.stringify({
+            x: parseFloat(tab.style.left) || 0, y: parseFloat(tab.style.top) || 0
+          }));
+        } catch (err) {}
+        tabDrag = null; tabMoved = false;
+        return;
+      }
+      tabDrag = null;
       const hidden = el.style.display === 'none';
       el.style.display = hidden ? '' : 'none';
       tab.style.opacity = hidden ? '1' : '.55';
     }, { passive: false });
-    tab.addEventListener('click', (e) => { stopEvt(e); });
+    tab.addEventListener('click', (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); });
     // 页面若被整体缩小（PC 比例模式），把面板按 1/scale 放大，保证字号可读
     (function compensateZoom() {
       // Android：WebView 的 initialScale 会体现在 visualViewport.scale
