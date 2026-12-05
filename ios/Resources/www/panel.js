@@ -1107,6 +1107,12 @@
 
   // 折叠 / 关闭
 
+  // 读取 transform 缩放系数（没有则为 1）—— 面板与悬浮球共用
+  const compScale = (node) => {
+    const m = /scale\(([\d.]+)\)/.exec(node.style.transform || '');
+    return m ? parseFloat(m[1]) : 1;
+  };
+
   // 拖拽
   let drag = null;
   const hd = el.querySelector('.hd');
@@ -1129,11 +1135,11 @@
   hd.addEventListener('touchmove', (e) => {
     if (!drag) return;
     const t = e.touches[0];
-    const z = parseFloat(el.style.zoom) || 1;   // 同上：zoom 补偿会让指针位移被放大
-    const w = el.offsetWidth, h = el.offsetHeight;
-    let x = (t.clientX - drag.dx) / z, y = (t.clientY - drag.dy) / z;
-    x = Math.max(0, Math.min(window.innerWidth / z - w, x));
-    y = Math.max(0, Math.min(window.innerHeight / z - 40, y));
+    const z = compScale(el);
+    const w = el.offsetWidth * z, h = el.offsetHeight * z;   // 视觉尺寸
+    let x = t.clientX - drag.dx, y = t.clientY - drag.dy;
+    x = Math.max(0, Math.min(window.innerWidth - w, x));
+    y = Math.max(0, Math.min(window.innerHeight - 40, y));
     el.style.left = x + 'px';
     el.style.top = y + 'px';
     el.style.right = 'auto';
@@ -1154,7 +1160,7 @@
       localStorage.setItem('__alphaPanelPos', JSON.stringify({
         x: parseFloat(el.style.left) || 0,
         y: parseFloat(el.style.top) || 0,
-        z: parseFloat(el.style.zoom) || 1
+        z: compScale(el)
       }));
     } catch (e) {}
   };
@@ -1231,9 +1237,9 @@
     // 悬浮球：点按开关面板，拖动可移动（位置记忆到 localStorage）
     const TAB_SIZE = 42;
     const applyTabPos = (x, y) => {
-      const z = parseFloat(tab.style.zoom) || 1;
-      const maxX = Math.max(4, window.innerWidth / z - TAB_SIZE - 4);
-      const maxY = Math.max(4, window.innerHeight / z - TAB_SIZE - 4);
+      const z = compScale(tab);
+      const maxX = Math.max(4, window.innerWidth - TAB_SIZE * z - 4);
+      const maxY = Math.max(4, window.innerHeight - TAB_SIZE * z - 4);
       const px = Math.min(maxX, Math.max(4, x));
       const py = Math.min(maxY, Math.max(4, y));
       tab.style.left = px + 'px';
@@ -1247,7 +1253,7 @@
         localStorage.setItem('__alphaTabPos', JSON.stringify({
           x: parseFloat(tab.style.left) || 0,
           y: parseFloat(tab.style.top) || 0,
-          z: parseFloat(tab.style.zoom) || 1
+          z: compScale(tab)
         }));
       } catch (e) {}
     };
@@ -1279,8 +1285,7 @@
       if (!tabMoved) return;
       // 面板做过 1/scale 的 zoom 补偿，left/top 是「未缩放」坐标，
       // 手指位移是缩放后的，所以要先除以 zoom，否则会跟手过快
-      const z = parseFloat(tab.style.zoom) || 1;
-      applyTabPos((t.clientX - tabDrag.dx) / z, (t.clientY - tabDrag.dy) / z);
+      applyTabPos(t.clientX - tabDrag.dx, t.clientY - tabDrag.dy);
       saveTabPosSoon();                       // 拖动过程中就落盘，防止中途被重置
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
@@ -1312,11 +1317,17 @@
         if (frameW > 100) z = window.innerWidth / frameW;
       }
       if (!(z > 1.05)) return;
-      el.style.zoom = z.toFixed(3);
+      // 用 transform 而不是 zoom：zoom 会连 left/top 一起缩放，
+      // 拖动时偏移量坐标系错乱（元素会直接跳到目标位置而不是跟手）
+      const scaleIt = (node) => {
+        node.style.transformOrigin = 'top left';
+        node.style.transform = 'scale(' + z.toFixed(3) + ')';
+      };
+      scaleIt(el);
+      scaleIt(tab);
       el.style.maxHeight = Math.round((window.innerHeight / z) * 0.62) + 'px';
       el.style.right = '6px';
       el.style.top = '22px';
-      tab.style.zoom = z.toFixed(3);
     })();
 
     window.__alphaPanelToggle = () => {
